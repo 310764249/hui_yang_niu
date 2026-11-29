@@ -24,14 +24,6 @@ android {
         }
     }
 
-    packaging {
-        jniLibs {
-            useLegacyPackaging = true
-        }
-    }
-
-
-
     defaultConfig {
         applicationId = "com.saiente.intellectualbreed"
         minSdk = 24
@@ -58,6 +50,7 @@ android {
     }
     packaging {
         jniLibs {
+            useLegacyPackaging = false
             pickFirsts.add("**/libc++_shared.so")
         }
     }
@@ -95,6 +88,12 @@ dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
     implementation("com.huawei.hms:push:6.10.0.300")
     implementation("com.huawei.agconnect:agconnect-core:1.7.2.300")
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.packaging.jniLibs.useLegacyPackaging.set(true)
+    }
 }
 
 flutter {

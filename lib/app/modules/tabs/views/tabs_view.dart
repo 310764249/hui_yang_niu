@@ -75,39 +75,42 @@ class TabsView extends GetView<TabsController> {
             ),
           ),
           Positioned(
-            top: 0,
-            child: Semantics(
-              button: true,
-              label: '牛博士',
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: controller.openCowDoctor,
-                child: Container(
-                  width: 76,
-                  height: 76,
-                  padding: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.14),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: ClipOval(
-                    child: Image.asset(
-                      AssetsImages.cowDoctor,
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                ),
-              ),
-            ),
+            top: 6,
+            left: 0,
+            right: 0,
+            child: Center(child: _buildCowDoctorButton()),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildCowDoctorButton() {
+    return Semantics(
+      button: true,
+      label: '牛博士',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: controller.openCowDoctor,
+        child: Container(
+          width: 76,
+          height: 76,
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            shape: BoxShape.circle,
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.14),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: ClipOval(
+            child: Image.asset(AssetsImages.cowDoctor, fit: BoxFit.cover),
+          ),
+        ),
       ),
     );
   }

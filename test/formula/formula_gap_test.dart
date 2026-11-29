@@ -96,6 +96,39 @@ void main() {
     expect(gap?.warningMessage, '钙营养成分缺失，缺口为25%，建议增加石粉原料');
   });
 
+  test('save verification preserves matching server recommendations', () {
+    final generated = FormulaModel.fromJson({
+      'baseMP': 10,
+      'mp': 5,
+      'gaps': [
+        {
+          'name': 'MP (kg/d)',
+          'gapPercent': 0.5,
+          'baseValue': 10,
+          'value': 5,
+          'rawMaterialName': '菜籽粕',
+          'suggestAddWeight': 1.25,
+        },
+        {'name': '钙', 'gapPercent': 0.3, 'rawMaterialName': '石粉'},
+      ],
+    });
+
+    final verifiedWithoutGaps = generated.withVerification({'gaps': []});
+    expect(verifiedWithoutGaps.warningGaps, hasLength(1));
+    expect(verifiedWithoutGaps.gapFor('代谢蛋白')?.rawMaterialName, '菜籽粕');
+    expect(verifiedWithoutGaps.gapFor('代谢蛋白')?.suggestAddWeight, 1.25);
+
+    final verified = generated.withVerification({
+      'gaps': [
+        {'name': '代谢蛋白', 'gapPercent': 0.4, 'baseValue': 10, 'value': 6},
+        {'name': '钙', 'gapPercent': 0.25, 'rawMaterialName': '牡蛎粉'},
+      ],
+    });
+    expect(verified.gapFor('代谢蛋白')?.rawMaterialName, '菜籽粕');
+    expect(verified.gapFor('代谢蛋白')?.suggestAddWeight, isNull);
+    expect(verified.gapFor('钙')?.rawMaterialName, '牡蛎粉');
+  });
+
   test(
     'formula uses the highest warning level and keeps gap data in payload',
     () {
@@ -153,6 +186,12 @@ void main() {
     expect(find.text('粗蛋白营养成分缺失，缺口为12.5%，建议增加豆粕原料'), findsOneWidget);
     expect(find.text('钙营养成分缺失，缺口为25.6%，建议增加石粉原料'), findsOneWidget);
     expect(find.text('共2项营养成分缺失，建议补充后再保存'), findsOneWidget);
+
+    final summary = tester.widget<Text>(find.text('共2项营养成分缺失，建议补充后再保存'));
+    final deficit = tester.widget<Text>(find.text('钙营养成分缺失，缺口为25.6%，建议增加石粉原料'));
+    expect(summary.style?.fontSize, 14);
+    expect(deficit.style?.fontSize, 14);
+    expect((deficit.textSpan as TextSpan).children?.single.style?.color, Colors.teal.shade700);
 
     final colors = tester
         .widgetList<Container>(find.byType(Container))

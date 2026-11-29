@@ -6,6 +6,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:dio/dio.dart';
 import 'package:record/record.dart';
 
 import '../../../network/httpsClient.dart';
@@ -17,6 +18,11 @@ class TencentAsrException implements Exception {
 
   @override
   String toString() => message;
+}
+
+class TencentAsrAuthorizationException extends TencentAsrException {
+  const TencentAsrAuthorizationException()
+    : super('云端语音识别授权暂不可用');
 }
 
 class TencentAsrCredentials {
@@ -112,16 +118,18 @@ class TencentAsrAuthorizationProvider {
   static const String _token = String.fromEnvironment('TENCENT_ASR_TOKEN');
 
   final HttpsClient _httpsClient;
+  bool _authorizationRouteMissing = false;
 
   Future<Uri> createWebSocketUri(String voiceId) async {
-    if (_authorizationPath.isNotEmpty) {
+    if (_authorizationPath.isNotEmpty && !_authorizationRouteMissing) {
       try {
-        final response = await _httpsClient.get(
-          _authorizationPath,
-          queryParameters: {'voiceId': voiceId},
-        );
+        final response = await _httpsClient
+            .get(_authorizationPath, queryParameters: {'voiceId': voiceId})
+            .timeout(const Duration(seconds: 5));
         final uri = _parseAuthorization(response, voiceId);
         if (uri != null) return uri;
+      } on DioException catch (error) {
+        _authorizationRouteMissing = error.response?.statusCode == 404;
       } catch (_) {
         // Development builds may use dart-define credentials as a fallback.
       }
@@ -140,7 +148,7 @@ class TencentAsrAuthorizationProvider {
       );
     }
 
-    throw const TencentAsrException('语音识别服务尚未配置');
+    throw const TencentAsrAuthorizationException();
   }
 
   Uri? _parseAuthorization(Object? response, String voiceId) {
@@ -210,9 +218,21 @@ class TencentAsrService {
 
     try {
       final uri = await _authorizationProvider.createWebSocketUri(voiceId);
-      final socket = await WebSocket.connect(
-        uri.toString(),
-      ).timeout(const Duration(seconds: 12));
+      if (_isDisposed) throw const TencentAsrException('语音识别服务已关闭');
+      final connection = WebSocket.connect(uri.toString());
+      final socket = await connection.timeout(
+        const Duration(seconds: 12),
+        onTimeout: () {
+          unawaited(connection.then<void>((lateSocket) async {
+            await lateSocket.close();
+          }).catchError((_) {}));
+          throw const TencentAsrException('语音识别连接超时');
+        },
+      );
+      if (_isDisposed) {
+        await socket.close();
+        throw const TencentAsrException('语音识别服务已关闭');
+      }
       socket.pingInterval = const Duration(seconds: 10);
       _socket = socket;
       _socketSubscription = socket.listen(
@@ -222,6 +242,7 @@ class TencentAsrService {
         cancelOnError: false,
       );
       await _handshakeCompleter!.future.timeout(const Duration(seconds: 12));
+      if (_isDisposed) throw const TencentAsrException('语音识别服务已关闭');
 
       final audioStream = await _recorder.startStream(
         const RecordConfig(
@@ -234,6 +255,7 @@ class TencentAsrService {
           streamBufferSize: _packetBytes,
         ),
       );
+      if (_isDisposed) throw const TencentAsrException('语音识别服务已关闭');
       _audioSubscription = audioStream.listen(
         _handleAudio,
         onError: _handleAudioError,
@@ -269,6 +291,9 @@ class TencentAsrService {
 
   Future<void> cancel() async {
     _isEnding = true;
+    if (!(_handshakeCompleter?.isCompleted ?? true)) {
+      _handshakeCompleter!.complete();
+    }
     try {
       if (_isRunning) await _recorder.cancel();
     } catch (_) {

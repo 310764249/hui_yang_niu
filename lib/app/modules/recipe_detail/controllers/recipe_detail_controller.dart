@@ -247,20 +247,15 @@ class RecipeDetailController extends GetxController {
 
   /// Recalculate nutrition gaps immediately before opening the save dialog.
   Future<bool> refreshVerificationForSave() async {
-    if (argument == null || argument?.id != null) return true;
+    final original = argument;
+    if (original == null || original.id != null) return true;
     try {
       Toast.showLoading(msg: '营养成分检测中...');
       final response = await httpsClient.post(
         '/api/formula/verifyformula',
         data: _verificationPayload(),
       );
-      final responseMap = Map<String, dynamic>.from(response);
-      final previous = <String, dynamic>{...?argument?.toJson()}
-        ..remove('gaps');
-      final merged = <String, dynamic>{...previous, ...responseMap};
-      final refreshed = FormulaModel.fromJson(merged);
-      refreshed.cowCount = argument?.cowCount ?? refreshed.cowCount;
-      refreshed.formulaType = argument?.formulaType ?? refreshed.formulaType;
+      final refreshed = original.withVerification(Map<String, dynamic>.from(response));
       argument = refreshed;
       debugPrint(
         '[formula-save-check] verifyformula gaps=${refreshed.gaps?.map((gap) => gap.toJson()).toList()}',

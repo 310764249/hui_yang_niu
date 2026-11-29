@@ -9,6 +9,9 @@
 
     <!-- Provide required visibility configuration for API level 30 and above -->
     <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
         <!-- If your app checks for SMS support -->
         <intent>
             <action android:name="android.intent.action.VIEW" />

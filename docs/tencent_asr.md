@@ -4,6 +4,11 @@ The AI chat input uses Tencent Cloud real-time speech recognition over WebSocket
 Audio is sent as mono, 16 kHz, 16-bit PCM, matching the Tencent Cloud API
 requirements.
 
+If cloud authorization is unavailable on Android, the app falls back to the device's
+Chinese speech recognizer. This requires an available system recognition service
+and the relevant permissions. After the user releases the recording button,
+the final recognized text is sent as a chat message automatically.
+
 ## Production authorization
 
 Do not put a permanent Tencent Cloud `SecretKey` in the application. The app

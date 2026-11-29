@@ -109,15 +109,18 @@ class FormulaGapModel {
         : '$rawMaterialName原料';
   }
 
-  String get warningMessage {
-    final warning = '$name营养成分缺失，缺口为$displayGapPercent';
-    if (rawMaterialName.isEmpty) return warning;
+  String get deficitMessage => '$name营养成分缺失，缺口为$displayGapPercent';
+
+  String get recommendationMessage {
+    if (rawMaterialName.isEmpty) return '';
     final suggestedWeight = suggestAddWeight;
     final weightMessage = suggestedWeight == null || suggestedWeight <= 0
         ? ''
         : ' ${suggestedWeight.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '')}kg/d';
-    return '$warning，建议增加$_recommendedRawMaterialName$weightMessage';
+    return '，建议增加$_recommendedRawMaterialName$weightMessage';
   }
+
+  String get warningMessage => '$deficitMessage$recommendationMessage';
 }
 
 class FormulaModel {
@@ -441,13 +444,12 @@ class FormulaModel {
         .toList();
   }
 
-  FormulaGapModel? gapFor(String nutritionName) {
-    String normalize(String value) => value
+  static String _normalizeNutritionName(String value) => value
         .replaceAll(RegExp(r'[(（][^)）]*[)）]'), '')
         .replaceAll(RegExp(r'\s+'), '')
         .toLowerCase();
 
-    const aliases = <String, List<String>>{
+  static const _nutritionAliases = <String, List<String>>{
       '干物质采食量': ['干物质', 'dmi'],
       '粗料比': ['粗料比'],
       '粗蛋白需要量': ['粗蛋白', 'cp'],
@@ -461,13 +463,57 @@ class FormulaModel {
       '增重净能': ['生长净能', 'neg'],
       '钙': ['ca'],
       '磷': ['p'],
-    };
+  };
 
-    final name = normalize(nutritionName);
-    final names = <String>[name, ...?aliases[name]];
+  static String _nutritionKey(String name) {
+    final normalized = _normalizeNutritionName(name);
+    for (final entry in _nutritionAliases.entries) {
+      if (entry.value.contains(normalized)) return entry.key;
+    }
+    return normalized;
+  }
+
+  FormulaModel withVerification(Map<String, dynamic> response) {
+    final previous = toJson()..remove('gaps');
+    final verified = FormulaModel.fromJson({...previous, ...response});
+    verified.cowCount = cowCount ?? verified.cowCount;
+    verified.formulaType = formulaType ?? verified.formulaType;
+
+    final previousRecommendations = {
+      for (final gap in gaps ?? const <FormulaGapModel>[])
+        if (gap.rawMaterialName.isNotEmpty && gap.name.trim().isNotEmpty)
+          _nutritionKey(gap.name): gap,
+    };
+    verified.gaps = verified.gaps?.map((gap) {
+      final previousGap = previousRecommendations[_nutritionKey(gap.name)];
+      if (gap.rawMaterialName.isNotEmpty || previousGap == null) return gap;
+
+      return FormulaGapModel(
+        name: gap.name,
+        baseValue: gap.baseValue,
+        value: gap.value,
+        gapPercent: gap.gapPercent,
+        rawMaterialName: previousGap.rawMaterialName,
+        suggestAddWeight: gap.suggestAddWeight ??
+            (gap.baseValue == previousGap.baseValue &&
+                    gap.value == previousGap.value &&
+                    gap.gapPercent == previousGap.gapPercent
+                ? previousGap.suggestAddWeight
+                : null),
+        alertLevel: gap.alertLevel,
+        remark: gap.remark,
+      );
+    }).toList();
+    return verified;
+  }
+
+  FormulaGapModel? gapFor(String nutritionName) {
+    final name = _normalizeNutritionName(nutritionName);
+    final names = <String>[name, ...?_nutritionAliases[name]];
     for (final gap in gaps ?? const <FormulaGapModel>[]) {
       if (!gap.hasWarning) continue;
-      final gapName = normalize(gap.name);
+      final gapName = _normalizeNutritionName(gap.name);
+      if (gapName.isEmpty) continue;
       final matched = names.any(
         (item) => item.contains(gapName) || gapName.contains(item),
       );

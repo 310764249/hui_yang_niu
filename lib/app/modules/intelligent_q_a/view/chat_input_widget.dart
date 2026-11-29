@@ -1,30 +1,59 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intellectual_breed/app/widgets/toast.dart';
 
 import '../services/tencent_asr_service.dart';
+import '../services/voice_recognition_service.dart';
 
 class ChatInputWidget extends StatefulWidget {
   final ValueChanged<String> onSend;
   final bool enabled;
+  final VoiceRecognitionService? voiceRecognitionService;
 
-  const ChatInputWidget({super.key, required this.onSend, this.enabled = true});
+  const ChatInputWidget({
+    super.key,
+    required this.onSend,
+    this.enabled = true,
+    this.voiceRecognitionService,
+  });
 
   @override
   State<ChatInputWidget> createState() => _ChatInputWidgetState();
 }
 
 class _ChatInputWidgetState extends State<ChatInputWidget> {
+  static const _waitingHint = '正在生成回答…';
+
   final TextEditingController _controller = TextEditingController();
-  final TencentAsrService _asrService = TencentAsrService();
+  final FocusNode _textFocusNode = FocusNode();
+  late final VoiceRecognitionService _asrService =
+      widget.voiceRecognitionService ?? VoiceRecognitionService();
+  final OverlayPortalController _recordingOverlay = OverlayPortalController();
   StreamSubscription<String>? _transcriptSubscription;
   bool _isVoiceMode = false;
-  bool _isPressingVoice = false;
+  int? _voicePointer;
+  bool _voicePressCancelled = false;
   bool _isListening = false;
   bool _isStarting = false;
-  String _textBeforeSpeech = '';
+
+  @override
+  void didUpdateWidget(covariant ChatInputWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.enabled || widget.enabled) return;
+
+    _textFocusNode.unfocus();
+    _voicePointer = null;
+    _voicePressCancelled = true;
+    if (_recordingOverlay.isShowing) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _recordingOverlay.isShowing) _recordingOverlay.hide();
+      });
+    }
+    unawaited(_stopSpeechRecognition());
+  }
 
   void _sendText() {
     if (!widget.enabled || _isListening || _isStarting) return;
@@ -40,30 +69,46 @@ class _ChatInputWidgetState extends State<ChatInputWidget> {
     setState(() => _isVoiceMode = !_isVoiceMode);
   }
 
-  Future<void> _onVoicePressStart() async {
-    if (!widget.enabled || _isStarting || _isListening) return;
-    _isPressingVoice = true;
-    HapticFeedback.mediumImpact();
+  void _onVoicePressDown(PointerDownEvent event) {
+    if (!widget.enabled ||
+        event.buttons != kPrimaryButton ||
+        _voicePointer != null ||
+        _isStarting ||
+        _isListening) {
+      return;
+    }
+    _voicePointer = event.pointer;
+    _voicePressCancelled = false;
+  }
+
+  Future<void> _onVoiceLongPress() async {
+    if (!widget.enabled || !_isVoiceMode || _voicePointer == null) return;
+
+    unawaited(HapticFeedback.mediumImpact());
+    _recordingOverlay.show();
     await _startSpeechRecognition();
-    if (!_isPressingVoice && _isListening) {
+    if (mounted && _voicePointer == null && _isListening) {
       await _stopSpeechRecognition();
     }
   }
 
-  Future<void> _onVoicePressEnd() async {
-    _isPressingVoice = false;
+  Future<void> _onVoicePressEnd(PointerEvent event) async {
+    if (event.pointer != _voicePointer) return;
+    _voicePointer = null;
+    _voicePressCancelled = event is PointerCancelEvent;
+    _recordingOverlay.hide();
     if (_isListening) await _stopSpeechRecognition();
   }
 
   Future<void> _startSpeechRecognition() async {
     FocusScope.of(context).unfocus();
     setState(() => _isStarting = true);
-    _textBeforeSpeech = _controller.text.trimRight();
-    await _transcriptSubscription?.cancel();
-    _transcriptSubscription = _asrService.transcripts.listen(
-      _applyTranscript,
+    _transcriptSubscription ??= _asrService.cloudTranscripts.listen(
+      null,
       onError: (Object error) async {
-        if (!mounted) return;
+        if (!mounted || !widget.enabled || !_isListening || _isStarting) return;
+        _recordingOverlay.hide();
+        setState(() => _isStarting = true);
         Toast.show(_errorMessage(error));
         await _asrService.cancel();
         if (mounted) {
@@ -84,9 +129,12 @@ class _ChatInputWidgetState extends State<ChatInputWidget> {
       });
     } catch (error) {
       if (!mounted) return;
-      Toast.show(_errorMessage(error));
+      if (_recordingOverlay.isShowing) _recordingOverlay.hide();
+      if (widget.enabled && !_voicePressCancelled) {
+        Toast.show(_errorMessage(error));
+      }
       setState(() {
-        _isPressingVoice = false;
+        _voicePointer = null;
         _isListening = false;
         _isStarting = false;
       });
@@ -94,32 +142,39 @@ class _ChatInputWidgetState extends State<ChatInputWidget> {
   }
 
   Future<void> _stopSpeechRecognition() async {
-    if (!_isListening) return;
+    if (!_isListening || _isStarting) return;
     setState(() => _isStarting = true);
+    String? message;
     try {
-      final transcript = await _asrService.stop();
-      if (transcript.isNotEmpty) _applyTranscript(transcript);
+      if (_voicePressCancelled) {
+        await _asrService.cancel();
+        return;
+      }
+      final transcript = (await _asrService.stop()).trim();
+      if (!mounted) return;
+      if (!widget.enabled ||
+          _voicePressCancelled ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      if (transcript.isEmpty) {
+        Toast.show('未识别到语音，请按住重试');
+      } else {
+        message = transcript;
+      }
     } catch (error) {
-      Toast.show(_errorMessage(error));
+      if (mounted && widget.enabled && !_voicePressCancelled) {
+        Toast.show(_errorMessage(error));
+      }
     } finally {
       if (mounted) {
         setState(() {
-          _isVoiceMode = false;
           _isListening = false;
           _isStarting = false;
         });
       }
     }
-  }
-
-  void _applyTranscript(String transcript) {
-    if (!mounted || transcript.isEmpty) return;
-    final separator = _textBeforeSpeech.isEmpty ? '' : ' ';
-    final text = '$_textBeforeSpeech$separator$transcript';
-    _controller.value = TextEditingValue(
-      text: text,
-      selection: TextSelection.collapsed(offset: text.length),
-    );
+    if (mounted && message != null) widget.onSend(message);
   }
 
   String _errorMessage(Object error) {
@@ -130,8 +185,9 @@ class _ChatInputWidgetState extends State<ChatInputWidget> {
   @override
   void dispose() {
     _transcriptSubscription?.cancel();
-    _asrService.dispose();
+    unawaited(_asrService.dispose());
     _controller.dispose();
+    _textFocusNode.dispose();
     super.dispose();
   }
 
@@ -153,7 +209,14 @@ class _ChatInputWidgetState extends State<ChatInputWidget> {
             ),
             const SizedBox(width: 4),
             Expanded(
-              child: _isVoiceMode ? _buildVoiceInput() : _buildTextInput(),
+              child:
+                  _isVoiceMode
+                      ? OverlayPortal(
+                        controller: _recordingOverlay,
+                        overlayChildBuilder: _buildRecordingIndicator,
+                        child: _buildVoiceInput(),
+                      )
+                      : _buildTextInput(),
             ),
             if (!_isVoiceMode) ...[
               const SizedBox(width: 8),
@@ -182,6 +245,7 @@ class _ChatInputWidgetState extends State<ChatInputWidget> {
         padding: const EdgeInsets.symmetric(horizontal: 12),
         child: TextField(
           controller: _controller,
+          focusNode: _textFocusNode,
           enabled: widget.enabled && !_isListening && !_isStarting,
           minLines: 1,
           maxLines: 4,
@@ -189,7 +253,7 @@ class _ChatInputWidgetState extends State<ChatInputWidget> {
           onSubmitted: (_) => _sendText(),
           decoration: InputDecoration(
             border: InputBorder.none,
-            hintText: widget.enabled ? '请输入内容...' : '正在生成回答...',
+            hintText: widget.enabled ? '请输入内容...' : _waitingHint,
             hintStyle: const TextStyle(color: Colors.grey, fontSize: 14),
           ),
         ),
@@ -198,42 +262,86 @@ class _ChatInputWidgetState extends State<ChatInputWidget> {
   }
 
   Widget _buildVoiceInput() {
-    final isBusy = _isStarting && !_isListening;
-    return GestureDetector(
+    final isBusy = widget.enabled && _isStarting;
+    return Listener(
       behavior: HitTestBehavior.opaque,
-      onTapDown: widget.enabled ? (_) => _onVoicePressStart() : null,
-      onTapUp: widget.enabled ? (_) => _onVoicePressEnd() : null,
-      onTapCancel: widget.enabled ? _onVoicePressEnd : null,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
-        height: 48,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color:
-              _isListening ? const Color(0xFFE4EAF3) : const Color(0xFFF5F5F5),
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(
+      onPointerDown: _onVoicePressDown,
+      onPointerUp: _onVoicePressEnd,
+      onPointerCancel: _onVoicePressEnd,
+      child: GestureDetector(
+        onLongPress: widget.enabled ? _onVoiceLongPress : null,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          height: 48,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
             color:
                 _isListening
-                    ? const Color(0xFF9DB7DA)
-                    : const Color(0xFFE5E5E5),
+                    ? const Color(0xFFE4EAF3)
+                    : const Color(0xFFF5F5F5),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(
+              color:
+                  _isListening
+                      ? const Color(0xFF9DB7DA)
+                      : const Color(0xFFE5E5E5),
+            ),
+          ),
+          child:
+              isBusy
+                  ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                  : Text(
+                    !widget.enabled
+                        ? _waitingHint
+                        : _isListening
+                        ? '松开结束'
+                        : '按住说话',
+                    style: TextStyle(
+                      color:
+                          widget.enabled
+                              ? const Color(0xFF333333)
+                              : Colors.grey,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRecordingIndicator(BuildContext context) {
+    return IgnorePointer(
+      child: Center(
+        child: Semantics(
+          liveRegion: true,
+          child: Material(
+            color: const Color(0xED171C28),
+            borderRadius: BorderRadius.circular(16),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.mic, color: Colors.white, size: 32),
+                  const SizedBox(height: 8),
+                  Text(
+                    _isListening ? '正在录音' : '正在启动录音…',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
-        child:
-            isBusy
-                ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-                : Text(
-                  _isListening ? '松开结束' : '按住说话',
-                  style: const TextStyle(
-                    color: Color(0xFF333333),
-                    fontSize: 15,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
       ),
     );
   }

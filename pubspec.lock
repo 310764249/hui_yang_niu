@@ -441,10 +441,10 @@ packages:
     dependency: "direct main"
     description:
       name: flutter_bmflocation
-      sha256: "9d5e8cd8df4a50f41bf167ff7fb3e285e372413935c03fbae3862e58cd7926cd"
+      sha256: e3f35d91007665d171f48107b4715c3c1147c90ac416f8859202041ca8a19392
       url: "https://pub.dev"
     source: hosted
-    version: "3.8.0"
+    version: "3.8.3"
   flutter_bounceable:
     dependency: "direct main"
     description:

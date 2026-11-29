@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intellectual_breed/app/models/chat_v2_models.dart';
 import 'package:intellectual_breed/app/services/colors.dart';
+import 'package:intellectual_breed/app/services/user_info_tool.dart';
 import 'package:intellectual_breed/generated/assets.dart';
 
 import '../../../services/screenAdapter.dart';
-import '../../mine/controllers/mine_controller.dart';
 import '../controllers/intelligent_controller.dart';
 import 'chat_input_widget.dart';
 import 'intelligent_history_page.dart';
@@ -36,7 +36,7 @@ class IntelligentPage extends GetView<IntelligentController> {
           backgroundColor: Colors.transparent,
           appBar: AppBar(
             backgroundColor: Colors.transparent,
-            title: const Text('智能问答'),
+            title: const Text('肉牛养殖AI助手'),
             centerTitle: true,
             actions: [
               GetBuilder<IntelligentController>(
@@ -157,39 +157,49 @@ class _WelcomeView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 40),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            GetBuilder<MineController>(
-              builder: (controller) {
-                return Text(
-                  'HI，${controller.nickName}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: SaienteColors.blackE5,
-                    fontSize: ScreenAdapter.fontSize(20),
-                    fontWeight: FontWeight.w700,
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: 40),
-            Image.asset(Assets.imagesIcIntelligentNoData,
-                width: 150, height: 150),
-            const SizedBox(height: 20),
-            Text(
-              '我是牛小慧，在下方输入你想查询的肉牛养殖内容吧。',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: SaienteColors.blue4D91F5,
-                fontSize: ScreenAdapter.fontSize(16),
+    final nickname = UserInfoTool.nickName()?.trim() ?? '';
+    final greeting = nickname.isEmpty ? '你好' : '$nickname，你好';
+    final guidanceStyle = TextStyle(
+      color: SaienteColors.blackE5,
+      fontSize: ScreenAdapter.fontSize(16),
+      height: 1.55,
+    );
+
+    return Align(
+      alignment: Alignment.topCenter,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 48, 24, 16),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Image.asset(
+                  Assets.imagesIcIntelligentNoData,
+                  width: 150,
+                  height: 150,
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: 20),
+              Text(
+                '$greeting，我是你的AI养牛助手。',
+                style: TextStyle(
+                  color: SaienteColors.blackE5,
+                  fontSize: ScreenAdapter.fontSize(20),
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                '按住下方麦克风说话，可以安排我帮你创建牛只档案，录入牛只健康繁殖信息，生成收支报表和日粮配方。',
+                style: guidanceStyle,
+              ),
+              const SizedBox(height: 8),
+              Text('也可以直接打字，我会更好识别你的意图。', style: guidanceStyle),
+            ],
+          ),
         ),
       ),
     );

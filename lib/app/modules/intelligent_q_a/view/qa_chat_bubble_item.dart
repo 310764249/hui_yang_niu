@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:markdown_widget/markdown_widget.dart';
 
 class ChatBubble extends StatelessWidget {
+  static final _senderMarkdownGenerator =
+      MarkdownGenerator(linesMargin: EdgeInsets.zero);
+
   /// 显示内容（支持 Markdown）
   final String content;
 
@@ -14,13 +17,13 @@ class ChatBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 10),
+      margin: EdgeInsets.symmetric(vertical: isSender ? 4 : 6, horizontal: 10),
       child: Row(
         mainAxisAlignment: isSender ? MainAxisAlignment.end : MainAxisAlignment.start,
         children: [
           Flexible(
             child: Container(
-              padding: const EdgeInsets.all(12),
+              padding: EdgeInsets.symmetric(horizontal: 12, vertical: isSender ? 6 : 12),
               decoration: BoxDecoration(
                 color: isSender ? Colors.blue : Colors.white,
                 borderRadius: BorderRadius.only(
@@ -38,6 +41,7 @@ class ChatBubble extends StatelessWidget {
                 style: TextStyle(color: isSender ? Colors.white : Colors.black87, fontSize: 16),
                 child: MarkdownBlock(
                   data: content,
+                  generator: isSender ? _senderMarkdownGenerator : null,
                   config: MarkdownConfig(
                     configs: const [
                       PConfig(textStyle: TextStyle(fontSize: 16)),

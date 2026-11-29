@@ -1035,7 +1035,10 @@ class RecipeDetailView extends GetView<RecipeDetailController> {
                   ),
                   if (gaps.isNotEmpty) ...[
                     const SizedBox(height: 8),
-                    FormulaGapWarningCard(gaps: gaps),
+                    FormulaGapWarningCard(
+                      gaps: gaps,
+                      fontSize: ScreenAdapter.fontSize(14),
+                    ),
                   ],
                   SizedBox(height: ScreenAdapter.height(10)),
                   CellTextField(

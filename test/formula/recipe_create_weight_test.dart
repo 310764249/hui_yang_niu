@@ -6,12 +6,13 @@ RawMaterial rawMaterial({
   required String name,
   required int type,
   required int individualType,
+  int category = 2,
 }) {
   return RawMaterial.fromJson({
     'id': name,
     'name': name,
     'type': type,
-    'category': 2,
+    'category': category,
     'individualType': individualType,
   });
 }
@@ -59,42 +60,38 @@ void main() {
     expect(controller.dailyGainOptionsForSelectedWeight(), isNotEmpty);
   });
 
-  test('additives are filtered after raw materials arrive', () {
+  test('all additives can be selected before choosing a cow type', () {
     final controller = RecipeCreateController();
-    controller.tjjListTotal = [
+    controller.setAdditiveOptions([
       rawMaterial(name: '母牛添加剂', type: 4, individualType: 2),
       rawMaterial(name: '公牛添加剂', type: 4, individualType: 1),
-      rawMaterial(name: '通用添加剂', type: 4, individualType: 0),
-    ];
+      rawMaterial(name: '育肥精补料', type: 6, individualType: 4, category: 1),
+      rawMaterial(name: '预混料', type: 5, individualType: 0),
+    ]);
 
-    controller.gtlxValue.value = 1;
-    controller.updateYhlList();
-    expect(controller.tjjNameList, ['母牛添加剂', '通用添加剂']);
-
-    controller.updateTjjSelectedItems([0]);
-    expect(controller.tjjSelectedDisplayNames.value, '母牛添加剂');
-
-    controller.gtlxValue.value = 4;
-    controller.updateYhlList();
-    expect(controller.tjjNameList, ['公牛添加剂', '通用添加剂']);
-    expect(controller.tjjSelectedObjList, isEmpty);
-    expect(controller.tjjSelectedDisplayNames.value, isEmpty);
+    expect(controller.hasSelectedCowType, isFalse);
+    expect(controller.tjjNameList, ['母牛添加剂', '公牛添加剂', '育肥精补料']);
+    controller.updateTjjSelectedItems([0, 2]);
+    expect(controller.tjjSelectedDisplayNames.value, '母牛添加剂,育肥精补料');
   });
 
-  test('additives use backend target codes when available', () {
+  test('switching cow types preserves selected additives', () {
     final controller = RecipeCreateController();
-    controller.tjjListTotal = [
+    controller.setAdditiveOptions([
       rawMaterial(name: '妊娠添加剂', type: 4, individualType: 1),
       rawMaterial(name: '哺乳添加剂', type: 4, individualType: 3),
       rawMaterial(name: '育肥添加剂', type: 4, individualType: 4),
-    ];
+    ]);
 
     controller.gtlxValue.value = 3;
     controller.updateYhlList();
-    expect(controller.tjjNameList, ['哺乳添加剂']);
+    controller.updateTjjSelectedItems([1]);
 
     controller.gtlxValue.value = 4;
     controller.updateYhlList();
-    expect(controller.tjjNameList, ['育肥添加剂']);
+    expect(controller.tjjNameList, ['妊娠添加剂', '哺乳添加剂', '育肥添加剂']);
+    expect(controller.tjjSelectedIndexList, [1]);
+    expect(controller.tjjSelectedDisplayNames.value, '哺乳添加剂');
+    expect(controller.tjjSelectedObjList.single['id'], '哺乳添加剂');
   });
 }

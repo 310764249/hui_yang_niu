@@ -372,12 +372,6 @@ class RecipeCreateView extends GetView<RecipeCreateController> {
           showBottomLine: true,
           content: controller.tjjSelectedDisplayNames.value,
           onPressed: () async {
-            //! 添加剂中的数据有的是需要根据[个体类型]来调整选项显示的, 所以必须先得判断[个体类型]是否已选
-            if (!controller.hasSelectedCowType) {
-              Toast.show('请先选择个体类型');
-              return;
-            }
-
             Log.i(
               'Additive selector pressed '
               '(raw materials loaded: ${controller.hasLoadedRawMaterials})',
@@ -394,13 +388,8 @@ class RecipeCreateView extends GetView<RecipeCreateController> {
             }
             if (!context.mounted) return;
 
-            // 列表可能在用户选择个体类型前才加载完成，此处再次过滤以保证类型正确。
-            controller.updateYhlList();
             if (controller.tjjNameList.isEmpty) {
-              Log.w(
-                'No additive is available for cow type ${controller.gtlxValue.value}',
-              );
-              Toast.show('当前个体类型暂无可用添加剂');
+              Toast.show('暂无可用添加剂');
               return;
             }
             // 多选弹窗

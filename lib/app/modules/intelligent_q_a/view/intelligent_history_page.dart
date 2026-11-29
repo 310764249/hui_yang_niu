@@ -8,8 +8,8 @@ import 'package:intellectual_breed/app/services/tools.dart';
 import 'package:intellectual_breed/app/widgets/alert.dart';
 import 'package:intellectual_breed/app/widgets/refresh_header_footer.dart';
 import 'package:intellectual_breed/app/widgets/toast.dart';
-import 'package:intellectual_breed/generated/assets.dart';
 
+import '../../../services/AssetsImages.dart';
 import '../../../services/colors.dart';
 
 class IntelligentHistoryPage extends StatefulWidget {
@@ -155,9 +155,10 @@ class _ConversationTile extends StatelessWidget {
           padding: const EdgeInsets.all(12),
           child: Row(
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Image.asset(Assets.imagesAppLogo, width: 44, height: 44),
+              Image.asset(
+                AssetsImages.cowDoctor,
+                width: 44,
+                height: 44,
               ),
               const SizedBox(width: 12),
               Expanded(

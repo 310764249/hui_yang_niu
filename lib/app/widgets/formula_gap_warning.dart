@@ -23,10 +23,11 @@ class FormulaGapWarningIcon extends StatelessWidget {
 }
 
 class FormulaGapWarningCard extends StatelessWidget {
-  const FormulaGapWarningCard({super.key, required this.gaps, this.margin});
+  const FormulaGapWarningCard(
+      {super.key, required this.gaps, this.fontSize = 14});
 
   final List<FormulaGapModel> gaps;
-  final EdgeInsetsGeometry? margin;
+  final double fontSize;
 
   @override
   Widget build(BuildContext context) {
@@ -36,47 +37,50 @@ class FormulaGapWarningCard extends StatelessWidget {
     final isRed = warningGaps.any((gap) => gap.hasRedWarning);
     final color = isRed ? SaienteColors.redFF3D3D : Colors.orange;
 
-    return Padding(
-      padding: margin ?? EdgeInsets.zero,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '共${warningGaps.length}项营养成分缺失，建议补充后再保存',
-            style: TextStyle(
-              color: color,
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '共${warningGaps.length}项营养成分缺失，建议补充后再保存',
+          style: TextStyle(
+            color: color,
+            fontSize: fontSize,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        const SizedBox(height: 8),
+        for (final gap in warningGaps) ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            decoration: BoxDecoration(
+              color: gap.hasRedWarning
+                  ? const Color(0xFFFFE5E5)
+                  : const Color(0xFFFFF3E0),
+              borderRadius: BorderRadius.circular(5),
+            ),
+            child: Text.rich(
+              TextSpan(
+                text: gap.deficitMessage,
+                children: [
+                  if (gap.recommendationMessage.isNotEmpty)
+                    TextSpan(
+                      text: gap.recommendationMessage,
+                      style: TextStyle(color: Colors.teal.shade700),
+                    ),
+                ],
+              ),
+              style: TextStyle(
+                color:
+                    gap.hasRedWarning ? SaienteColors.redFF3D3D : Colors.orange,
+                fontSize: fontSize,
+                height: 1.35,
+              ),
             ),
           ),
-          const SizedBox(height: 8),
-          for (final gap in warningGaps) ...[
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-              decoration: BoxDecoration(
-                color:
-                    gap.hasRedWarning
-                        ? const Color(0xFFFFE5E5)
-                        : const Color(0xFFFFF3E0),
-                borderRadius: BorderRadius.circular(5),
-              ),
-              child: Text(
-                gap.warningMessage,
-                style: TextStyle(
-                  color:
-                      gap.hasRedWarning
-                          ? SaienteColors.redFF3D3D
-                          : Colors.orange,
-                  fontSize: 14,
-                  height: 1.35,
-                ),
-              ),
-            ),
-            const SizedBox(height: 6),
-          ],
+          const SizedBox(height: 6),
         ],
-      ),
+      ],
     );
   }
 }

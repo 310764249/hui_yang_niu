@@ -55,7 +55,6 @@ class RecipeCreateController extends GetxController {
   List<RawMaterial> dbslList = [];
 
   // 添加剂
-  List<RawMaterial> tjjListTotal = []; // 存储所有的添加剂数据
   List<RawMaterial> tjjList = [];
 
   // 预混料
@@ -108,7 +107,7 @@ class RecipeCreateController extends GetxController {
     updateGtzlListByType();
     // 初始化日增重下标, 因为不同个体类型对应的下标的值不一样
     initRzzSelIndex();
-    // 过滤添加剂和预混料的数据, 因为有的数据是针对不同性别的牛
+    // 过滤预混料的数据, 因为有的数据是针对不同性别的牛
     updateYhlList();
     update();
   }
@@ -224,22 +223,6 @@ class RecipeCreateController extends GetxController {
         if (yhlList.isNotEmpty) {
           yhlNameList.addAll(yhlList.map((item) => item.name).toList());
         }
-
-        // 添加剂 列表更新
-        tjjNameList.clear();
-        tjjList = tjjListTotal
-            .where(
-              (element) => _matchesMaterialType(
-                element.individualType,
-                targetTypes,
-                usesTargetTypeCodes,
-                female: true,
-              ),
-            )
-            .toList();
-        if (tjjList.isNotEmpty) {
-          tjjNameList.addAll(tjjList.map((item) => item.name).toList());
-        }
         break;
       default:
         Log.d("- 切换类型other -gtlxValue.value: ${gtlxValue.value}");
@@ -259,25 +242,8 @@ class RecipeCreateController extends GetxController {
         if (yhlList.isNotEmpty) {
           yhlNameList.addAll(yhlList.map((item) => item.name).toList());
         }
-
-        // 添加剂 列表更新
-        tjjNameList.clear();
-        tjjList = tjjListTotal
-            .where(
-              (element) => _matchesMaterialType(
-                element.individualType,
-                targetTypes,
-                usesTargetTypeCodes,
-                female: false,
-              ),
-            )
-            .toList();
-        if (tjjList.isNotEmpty) {
-          tjjNameList.addAll(tjjList.map((item) => item.name).toList());
-        }
         break;
     }
-    _retainAllowedAdditives();
     // 切换了类型, 重置index
     yhlSelIndex = -1;
     yhlSelName.value = '';
@@ -285,8 +251,8 @@ class RecipeCreateController extends GetxController {
 
   // New API data uses the same target codes as the formula request. Older
   // material records only used 0/1/2 for common/female/male applicability.
-  bool get _usesTargetTypeCodes => tjjListTotal.any(
-        (item) => (item.individualType ?? 0) >= 3,
+  bool get _usesTargetTypeCodes => tjjList.any(
+        (item) => item.category == 2 && (item.individualType ?? 0) >= 3,
       );
 
   Set<int> get _targetMaterialTypes => {gtlxValue.value};
@@ -300,36 +266,6 @@ class RecipeCreateController extends GetxController {
     if (materialType == null || materialType == 0) return true;
     if (usesTargetTypeCodes) return targetTypes.contains(materialType);
     return female ? materialType == 2 : materialType == 1;
-  }
-
-  /// Keep only additives that are valid for the newly selected cow type.
-  /// The picker stores indexes, which change after [tjjList] is filtered, so
-  /// restore the selection by material ID instead of retaining stale indexes.
-  void _retainAllowedAdditives() {
-    final selectedIds = tjjSelectedObjList
-        .whereType<Map>()
-        .map((item) => item['id']?.toString() ?? '')
-        .where((id) => id.isNotEmpty)
-        .toSet();
-    final selected = tjjList
-        .where((material) => selectedIds.contains(material.id?.toString()))
-        .toList();
-
-    tjjSelectedIndexList = selected.map(tjjList.indexOf).toList();
-    tjjSelectedNameList
-      ..clear()
-      ..addAll(selected.map((material) => material.name));
-    tjjSelectedObjList = selected
-        .map(
-          (material) => {
-            'id': material.id,
-            'variable': material.category,
-            'correlation': 0,
-            'referenceValues': 0,
-          },
-        )
-        .toList();
-    tjjSelectedDisplayNames.value = tjjSelectedNameList.join(',');
   }
 
   // 更新个体重量
@@ -467,6 +403,13 @@ class RecipeCreateController extends GetxController {
   List tjjSelectedIndexList = []; // 已选下标列表, 从弹窗中选择后得到
   List tjjSelectedObjList = []; // 已选添加剂Obj列表, 用于api提交
   RxString tjjSelectedDisplayNames = ''.obs;
+
+  void setAdditiveOptions(Iterable<RawMaterial> materials) {
+    tjjList = materials
+        .where((material) => material.type == 4 || material.type == 6)
+        .toList();
+    tjjNameList = tjjList.map((material) => material.name).toList();
+  }
 
   var livestockHandController = TextEditingController(text: '1'); // 已选组合起来的名称
 
@@ -711,13 +654,7 @@ class RecipeCreateController extends GetxController {
       dbslList = modelList
           .where((element) => element.category == 2 && element.type == 3)
           .toList();
-      tjjListTotal = modelList
-          .where(
-            (element) =>
-                element.category == 2 &&
-                (element.type == 4 || element.type == 6),
-          )
-          .toList();
+      setAdditiveOptions(modelList);
       yhlListTotal = modelList
           .where((element) => element.category == 2 && element.type == 5)
           .toList();
@@ -735,10 +672,6 @@ class RecipeCreateController extends GetxController {
       if (hasSelectedCowType) {
         updateYhlList();
       } else {
-        tjjList = List.of(tjjListTotal);
-        tjjNameList
-          ..clear()
-          ..addAll(tjjList.map((item) => item.name));
         yhlList = List.of(yhlListTotal);
         yhlNameList
           ..clear()
@@ -749,7 +682,7 @@ class RecipeCreateController extends GetxController {
       _rawMaterialLoadError = null;
       Log.i(
         'Loaded ${modelList.length} recipe raw materials '
-        '(additives: ${tjjListTotal.length})',
+        '(additives: ${tjjList.length})',
       );
       Toast.dismiss();
       update();

@@ -1,0 +1,65 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:intellectual_breed/app/models/user_resource.dart';
+import 'package:intellectual_breed/app/modules/intelligent_q_a/controllers/intelligent_controller.dart';
+import 'package:intellectual_breed/app/modules/intelligent_q_a/view/intelligent_page.dart';
+import 'package:intellectual_breed/app/services/user_info_tool.dart';
+import 'package:intellectual_breed/generated/assets.dart';
+
+void main() {
+  testWidgets('welcome image sits above the personalized guidance', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+
+    const recorder = MethodChannel('com.llfbandit.record/messages');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(recorder, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(recorder, null));
+
+    final previousUser = UserInfoTool.user;
+    UserInfoTool.user = UserResource(
+      userId: 'test-user',
+      nickName: '大吉123',
+      type: 1,
+      status: 1,
+      farmerType: 1,
+    );
+    addTearDown(() => UserInfoTool.user = previousUser);
+    Get.put(IntelligentController());
+    addTearDown(Get.reset);
+
+    await tester.pumpWidget(
+      ScreenUtilInit(
+        builder: (_, _) => const GetMaterialApp(home: IntelligentPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final title = find.text('肉牛养殖AI助手');
+    final image =
+        find.image(const AssetImage(Assets.imagesIcIntelligentNoData));
+    final greeting = find.text('大吉123，你好，我是你的AI养牛助手。');
+    final voice = find.text(
+      '按住下方麦克风说话，可以安排我帮你创建牛只档案，录入牛只健康繁殖信息，生成收支报表和日粮配方。',
+    );
+    final keyboard = find.text('也可以直接打字，我会更好识别你的意图。');
+
+    expect(title, findsOneWidget);
+    expect(tester.getTopLeft(image).dy, lessThan(120));
+    expect(tester.getBottomLeft(image).dy,
+        lessThan(tester.getTopLeft(greeting).dy));
+    expect(
+        tester.getTopLeft(greeting).dy, lessThan(tester.getTopLeft(voice).dy));
+    expect(
+        tester.getTopLeft(voice).dy, lessThan(tester.getTopLeft(keyboard).dy));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+}

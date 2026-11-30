@@ -18,74 +18,66 @@ class IntelligentPage extends GetView<IntelligentController> {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
-      child: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              SaienteColors.blue4D91F5,
-              SaienteColors.backGrey,
-              SaienteColors.backGrey,
-              SaienteColors.backGrey,
-              SaienteColors.backGrey,
-            ],
+      child: Scaffold(
+        backgroundColor: Colors.white,
+        appBar: AppBar(
+          backgroundColor: SaienteColors.blue275CF3,
+          foregroundColor: Colors.white,
+          title: const Text('肉牛养殖AI助手'),
+          titleTextStyle: const TextStyle(
+            color: Colors.white,
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
           ),
+          centerTitle: true,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          actions: [
+            GetBuilder<IntelligentController>(
+              builder: (controller) {
+                return IconButton(
+                  tooltip: '历史会话',
+                  onPressed: controller.isSending
+                      ? null
+                      : () {
+                          Get.to(() => const IntelligentHistoryPage())
+                              ?.then((value) {
+                            if (value is! String || value.isEmpty) return;
+                            controller.id = value;
+                            controller.messages = [];
+                            controller.pendingApprovals = [];
+                            controller.getDetail();
+                          });
+                        },
+                  icon: const Icon(Icons.history),
+                );
+              },
+            ),
+            GetBuilder<IntelligentController>(
+              builder: (controller) {
+                return IconButton(
+                  tooltip: '新建会话',
+                  onPressed:
+                      controller.isSending ? null : controller.addNewQuestion,
+                  icon: const Icon(Icons.add_comment_outlined),
+                );
+              },
+            ),
+          ],
         ),
-        child: Scaffold(
-          backgroundColor: Colors.transparent,
-          appBar: AppBar(
-            backgroundColor: Colors.transparent,
-            title: const Text('肉牛养殖AI助手'),
-            centerTitle: true,
-            actions: [
-              GetBuilder<IntelligentController>(
-                builder: (controller) {
-                  return IconButton(
-                    tooltip: '历史会话',
-                    onPressed: controller.isSending
-                        ? null
-                        : () {
-                            Get.to(() => const IntelligentHistoryPage())
-                                ?.then((value) {
-                              if (value is! String || value.isEmpty) return;
-                              controller.id = value;
-                              controller.messages = [];
-                              controller.pendingApprovals = [];
-                              controller.getDetail();
-                            });
-                          },
-                    icon: const Icon(Icons.history),
-                  );
-                },
-              ),
-              GetBuilder<IntelligentController>(
-                builder: (controller) {
-                  return IconButton(
-                    tooltip: '新建会话',
-                    onPressed:
-                        controller.isSending ? null : controller.addNewQuestion,
-                    icon: const Icon(Icons.add_comment_outlined),
-                  );
-                },
-              ),
-            ],
-          ),
-          body: GetBuilder<IntelligentController>(
-            builder: (controller) {
-              return Column(
-                children: [
-                  Expanded(child: _ConversationBody(controller: controller)),
-                  ChatInputWidget(
-                    enabled: !controller.isSending &&
-                        !controller.isLoadingConversation,
-                    onSend: (text) =>
-                        controller.addQuestionAnswer(problem: text),
-                  ),
-                ],
-              );
-            },
-          ),
+        body: GetBuilder<IntelligentController>(
+          builder: (controller) {
+            return Column(
+              children: [
+                Expanded(child: _ConversationBody(controller: controller)),
+                ChatInputWidget(
+                  enabled: !controller.isSending &&
+                      !controller.isLoadingConversation,
+                  onSend: (text) => controller.addQuestionAnswer(problem: text),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );

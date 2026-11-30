@@ -19,6 +19,9 @@ class SimpleEvent {
   late final num? dosage; //校正饲喂量
   late final int? formulaType;
   late final double? totalWeight;
+  late final int? source;
+
+  bool get isAiAdded => source == 1;
 
   int? loimia;
   int? illness;
@@ -48,6 +51,7 @@ class SimpleEvent {
     this.dosage,
     this.formulaType,
     this.totalWeight,
+    this.source,
     this.loimia,
     this.illness,
     this.type,
@@ -78,6 +82,7 @@ class SimpleEvent {
     data = json;
     formulaType = json['formulaType'];
     totalWeight = double.tryParse('${json['totalWeight']}');
+    source = int.tryParse('${json['source']}');
     loimia = json['loimia'];
     illness = int.tryParse('${json['illness']}');
     type = json['type'];
@@ -108,6 +113,7 @@ class SimpleEvent {
     temp['formulaId'] = formulaId;
     temp['formulaName'] = formulaName;
     temp['dosage'] = dosage;
+    temp['source'] = source;
     return temp;
   }
 }

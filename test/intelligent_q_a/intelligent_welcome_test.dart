@@ -6,11 +6,12 @@ import 'package:get/get.dart';
 import 'package:intellectual_breed/app/models/user_resource.dart';
 import 'package:intellectual_breed/app/modules/intelligent_q_a/controllers/intelligent_controller.dart';
 import 'package:intellectual_breed/app/modules/intelligent_q_a/view/intelligent_page.dart';
+import 'package:intellectual_breed/app/services/colors.dart';
 import 'package:intellectual_breed/app/services/user_info_tool.dart';
 import 'package:intellectual_breed/generated/assets.dart';
 
 void main() {
-  testWidgets('welcome image sits above the personalized guidance', (
+  testWidgets('welcome page uses home blue and keeps the guidance layout', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -36,7 +37,7 @@ void main() {
 
     await tester.pumpWidget(
       ScreenUtilInit(
-        builder: (_, _) => const GetMaterialApp(home: IntelligentPage()),
+        builder: (context, child) => const GetMaterialApp(home: IntelligentPage()),
       ),
     );
     await tester.pumpAndSettle();
@@ -51,6 +52,20 @@ void main() {
     final keyboard = find.text('也可以直接打字，我会更好识别你的意图。');
 
     expect(title, findsOneWidget);
+    final appBar = tester.widget<AppBar>(find.byType(AppBar));
+    final sendButton = tester.widget<IconButton>(
+      find.widgetWithIcon(IconButton, Icons.send),
+    );
+    expect(appBar.backgroundColor, SaienteColors.blue275CF3);
+    expect(appBar.foregroundColor, Colors.white);
+    expect(appBar.titleTextStyle?.fontSize, 18);
+    expect(appBar.titleTextStyle?.fontWeight, FontWeight.bold);
+    expect(
+      tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor,
+      Colors.white,
+    );
+    expect(sendButton.style?.backgroundColor?.resolve({}), appBar.backgroundColor);
+    expect(sendButton.style?.foregroundColor?.resolve({}), Colors.white);
     expect(tester.getTopLeft(image).dy, lessThan(120));
     expect(tester.getBottomLeft(image).dy,
         lessThan(tester.getTopLeft(greeting).dy));

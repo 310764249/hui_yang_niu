@@ -204,9 +204,6 @@ class TencentAsrService {
       throw const TencentAsrException('语音识别服务已关闭');
     }
     if (_isRunning) return;
-    if (!await _recorder.hasPermission()) {
-      throw const TencentAsrException('请允许使用麦克风后再试');
-    }
 
     _sentences.clear();
     _pendingAudio.clear();

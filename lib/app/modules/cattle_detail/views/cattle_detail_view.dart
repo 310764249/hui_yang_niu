@@ -15,6 +15,7 @@ import '../../../services/ex_string.dart';
 import '../../../services/keepAliveWrapper.dart';
 import '../../../services/load_image.dart';
 import '../../../services/screenAdapter.dart';
+import '../../../widgets/ai_event_badge.dart';
 import '../../../widgets/dict_list.dart';
 import '../../../widgets/divider_line.dart';
 import '../../../widgets/empty_view.dart';
@@ -673,6 +674,10 @@ class CattleDetailView extends GetView<CattleDetailController> {
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.max,
+                crossAxisAlignment:
+                    event.isAiAdded
+                        ? CrossAxisAlignment.start
+                        : CrossAxisAlignment.center,
                 children: [
                   // 日期
                   Column(
@@ -741,6 +746,7 @@ class CattleDetailView extends GetView<CattleDetailController> {
                       ),
                     ),
                   ),
+                  if (event.isAiAdded) const AiEventBadge(),
                 ],
               ),
             ),

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intellectual_breed/app/services/colors.dart';
 import 'package:intellectual_breed/app/widgets/toast.dart';
 
 import '../services/tencent_asr_service.dart';
@@ -26,14 +27,17 @@ class ChatInputWidget extends StatefulWidget {
 
 class _ChatInputWidgetState extends State<ChatInputWidget> {
   static const _waitingHint = '正在生成回答…';
+  static const _minimumRecordingDuration = Duration(seconds: 1);
 
   final TextEditingController _controller = TextEditingController();
   final FocusNode _textFocusNode = FocusNode();
+  final Stopwatch _recordingTime = GestureBinding.instance.samplingClock.stopwatch();
   late final VoiceRecognitionService _asrService =
       widget.voiceRecognitionService ?? VoiceRecognitionService();
   final OverlayPortalController _recordingOverlay = OverlayPortalController();
   StreamSubscription<String>? _transcriptSubscription;
   bool _isVoiceMode = false;
+  bool _isRequestingPermission = false;
   int? _voicePointer;
   bool _voicePressCancelled = false;
   bool _isListening = false;
@@ -63,10 +67,37 @@ class _ChatInputWidgetState extends State<ChatInputWidget> {
     _controller.clear();
   }
 
-  void _toggleInputMode() {
-    if (!widget.enabled || _isStarting || _isListening) return;
+  Future<void> _toggleInputMode() async {
+    if (!widget.enabled ||
+        _isRequestingPermission ||
+        _isStarting ||
+        _isListening) {
+      return;
+    }
     FocusScope.of(context).unfocus();
-    setState(() => _isVoiceMode = !_isVoiceMode);
+    if (_isVoiceMode) {
+      setState(() => _isVoiceMode = false);
+      return;
+    }
+
+    setState(() => _isRequestingPermission = true);
+    try {
+      await _asrService.requestMicrophonePermission();
+      if (!mounted ||
+          !widget.enabled ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      _isVoiceMode = true;
+    } catch (error) {
+      if (mounted &&
+          widget.enabled &&
+          ModalRoute.of(context)?.isCurrent != false) {
+        Toast.show(_errorMessage(error));
+      }
+    } finally {
+      if (mounted) setState(() => _isRequestingPermission = false);
+    }
   }
 
   void _onVoicePressDown(PointerDownEvent event) {
@@ -87,17 +118,18 @@ class _ChatInputWidgetState extends State<ChatInputWidget> {
     unawaited(HapticFeedback.mediumImpact());
     _recordingOverlay.show();
     await _startSpeechRecognition();
-    if (mounted && _voicePointer == null && _isListening) {
-      await _stopSpeechRecognition();
-    }
   }
 
   Future<void> _onVoicePressEnd(PointerEvent event) async {
     if (event.pointer != _voicePointer) return;
     _voicePointer = null;
-    _voicePressCancelled = event is PointerCancelEvent;
+    _voicePressCancelled = event is PointerCancelEvent || !_isListening;
     _recordingOverlay.hide();
-    if (_isListening) await _stopSpeechRecognition();
+    if (_isListening) {
+      await _stopSpeechRecognition();
+    } else if (_isStarting && event is PointerUpEvent) {
+      _showShortRecordingHint();
+    }
   }
 
   Future<void> _startSpeechRecognition() async {
@@ -108,41 +140,48 @@ class _ChatInputWidgetState extends State<ChatInputWidget> {
       onError: (Object error) async {
         if (!mounted || !widget.enabled || !_isListening || _isStarting) return;
         _recordingOverlay.hide();
-        setState(() => _isStarting = true);
+        _voicePointer = null;
+        _voicePressCancelled = true;
         Toast.show(_errorMessage(error));
-        await _asrService.cancel();
-        if (mounted) {
-          setState(() {
-            _isListening = false;
-            _isStarting = false;
-          });
-        }
+        await _stopSpeechRecognition();
       },
     );
 
     try {
       await _asrService.start();
       if (!mounted) return;
-      setState(() {
-        _isListening = true;
-        _isStarting = false;
-      });
+      if (_voicePointer == null ||
+          !widget.enabled ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        if (_recordingOverlay.isShowing) _recordingOverlay.hide();
+        await _asrService.cancel();
+        return;
+      }
+      _isListening = true;
+      _recordingTime
+        ..reset()
+        ..start();
     } catch (error) {
       if (!mounted) return;
       if (_recordingOverlay.isShowing) _recordingOverlay.hide();
       if (widget.enabled && !_voicePressCancelled) {
         Toast.show(_errorMessage(error));
       }
-      setState(() {
-        _voicePointer = null;
-        _isListening = false;
-        _isStarting = false;
-      });
+      _voicePointer = null;
+      if (error is MicrophonePermissionException) _isVoiceMode = false;
+    } finally {
+      if (mounted) setState(() => _isStarting = false);
     }
   }
 
   Future<void> _stopSpeechRecognition() async {
     if (!_isListening || _isStarting) return;
+    _recordingTime.stop();
+    if (!_voicePressCancelled &&
+        _recordingTime.elapsed < _minimumRecordingDuration) {
+      _showShortRecordingHint();
+      _voicePressCancelled = true;
+    }
     setState(() => _isStarting = true);
     String? message;
     try {
@@ -177,6 +216,12 @@ class _ChatInputWidgetState extends State<ChatInputWidget> {
     if (mounted && message != null) widget.onSend(message);
   }
 
+  void _showShortRecordingHint() {
+    if (widget.enabled && ModalRoute.of(context)?.isCurrent != false) {
+      Toast.show('录音时间过短，请在「正在录音」后说话至少 1 秒');
+    }
+  }
+
   String _errorMessage(Object error) {
     if (error is TencentAsrException) return error.message;
     return '语音识别失败，请稍后重试';
@@ -202,7 +247,10 @@ class _ChatInputWidgetState extends State<ChatInputWidget> {
           children: [
             IconButton(
               tooltip: _isVoiceMode ? '键盘输入' : '语音输入',
-              onPressed: widget.enabled ? _toggleInputMode : null,
+              onPressed:
+                  widget.enabled && !_isRequestingPermission
+                      ? _toggleInputMode
+                      : null,
               icon: Icon(
                 _isVoiceMode ? Icons.keyboard_alt_outlined : Icons.mic_none,
               ),
@@ -222,6 +270,10 @@ class _ChatInputWidgetState extends State<ChatInputWidget> {
               const SizedBox(width: 8),
               IconButton.filled(
                 tooltip: '发送',
+                style: IconButton.styleFrom(
+                  backgroundColor: SaienteColors.blue275CF3,
+                  foregroundColor: Colors.white,
+                ),
                 onPressed:
                     widget.enabled && !_isListening && !_isStarting
                         ? _sendText

@@ -10,6 +10,7 @@ import 'package:flutter_bounceable/flutter_bounceable.dart';
 
 import '../../../services/colors.dart';
 import '../../../services/screenAdapter.dart';
+import '../../../widgets/ai_event_badge.dart';
 import '../../../widgets/empty_view.dart';
 import '../../../widgets/refresh_header_footer.dart';
 import '../controllers/event_list_controller.dart';
@@ -109,6 +110,7 @@ class EventListView extends GetView<EventListController> {
                               ),
                             ),
                           ),
+                          if (model.isAiAdded) const AiEventBadge(),
                         ],
                       ),
                       SizedBox(height: ScreenAdapter.height(14)),

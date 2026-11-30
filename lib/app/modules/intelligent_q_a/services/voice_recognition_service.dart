@@ -1,7 +1,12 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import 'tencent_asr_service.dart';
+
+class MicrophonePermissionException extends TencentAsrException {
+  const MicrophonePermissionException(super.message);
+}
 
 class VoiceRecognitionService {
   VoiceRecognitionService({TencentAsrService? cloud})
@@ -14,15 +19,36 @@ class VoiceRecognitionService {
 
   Stream<String> get cloudTranscripts => _cloud.transcripts;
 
+  Future<void> requestMicrophonePermission() async {
+    _requireMicrophonePermission(await Permission.microphone.request());
+  }
+
+  void _requireMicrophonePermission(PermissionStatus status) {
+    if (status.isGranted) return;
+    if (status.isPermanentlyDenied) {
+      throw const MicrophonePermissionException('请在系统设置中开启应用的麦克风权限');
+    }
+    if (status.isRestricted) {
+      throw const MicrophonePermissionException('系统限制了麦克风访问，请检查设备设置');
+    }
+    throw const MicrophonePermissionException('请允许使用麦克风后再试');
+  }
+
   Future<void> start() async {
+    _requireMicrophonePermission(await Permission.microphone.status);
+    if (_disposed) return;
     try {
       await _cloud.start();
     } on TencentAsrAuthorizationException {
       if (_disposed) return;
       if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) rethrow;
-      await _invokeSystem<void>('start');
       _usingSystem = true;
-      if (_disposed) await cancel();
+      try {
+        await _invokeSystem<void>('start');
+      } catch (_) {
+        _usingSystem = false;
+        rethrow;
+      }
     }
   }
 
@@ -44,6 +70,9 @@ class VoiceRecognitionService {
     try {
       return await _system.invokeMethod<Value>(method);
     } on PlatformException catch (error) {
+      if (error.code == 'permission_denied') {
+        throw const MicrophonePermissionException('请允许使用麦克风后再试');
+      }
       throw TencentAsrException(error.message ?? '系统语音识别失败，请稍后重试');
     } on MissingPluginException {
       throw const TencentAsrException('设备的系统语音识别不可用');

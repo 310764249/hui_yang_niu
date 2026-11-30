@@ -15,6 +15,9 @@ class CattleEvent {
   late final String? modified; //修改时间
   late final String? modifiedBy; //修改人
   late final String rowVersion; //行版本
+  late final int? source;
+
+  bool get isAiAdded => source == 1;
 
   CattleEvent({
     required this.id,
@@ -32,6 +35,7 @@ class CattleEvent {
     this.modified,
     this.modifiedBy,
     required this.rowVersion,
+    this.source,
   });
   CattleEvent.fromJson(Map<String, dynamic> json) {
     id = json['id'];
@@ -49,6 +53,7 @@ class CattleEvent {
     modified = json['modified'];
     modifiedBy = json['modifiedBy'];
     rowVersion = json['rowVersion'];
+    source = int.tryParse('${json['source']}');
   }
 
   Map<String, dynamic> toJson() {
@@ -68,6 +73,7 @@ class CattleEvent {
     data['modified'] = modified;
     data['modifiedBy'] = modifiedBy;
     data['rowVersion'] = rowVersion;
+    data['source'] = source;
     return data;
   }
 }

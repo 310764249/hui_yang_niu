@@ -14,16 +14,6 @@ android {
         isCoreLibraryDesugaringEnabled = true
     }
 
-    // ✅ 分包支持
-    splits {
-        abi {
-            isEnable = true
-            reset()
-            include("arm64-v8a")
-            isUniversalApk = true
-        }
-    }
-
     defaultConfig {
         applicationId = "com.saiente.intellectualbreed"
         minSdk = 24

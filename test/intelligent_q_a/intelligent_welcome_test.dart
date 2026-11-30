@@ -42,10 +42,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final title = find.text('肉牛养殖AI助手');
+    final title = find.text('AI 养牛助手');
     final image =
         find.image(const AssetImage(Assets.imagesIcIntelligentNoData));
-    final greeting = find.text('大吉123，你好，我是你的AI养牛助手。');
+    final greeting = find.text('大吉123，你好，我是你的 AI 养牛助手。');
     final voice = find.text(
       '按住下方麦克风说话，可以安排我帮你创建牛只档案，录入牛只健康繁殖信息，生成收支报表和日粮配方。',
     );

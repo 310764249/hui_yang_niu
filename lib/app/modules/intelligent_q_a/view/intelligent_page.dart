@@ -11,6 +11,8 @@ import 'chat_input_widget.dart';
 import 'intelligent_history_page.dart';
 import 'qa_chat_bubble_item.dart';
 
+const _assistantName = 'AI 养牛助手';
+
 class IntelligentPage extends GetView<IntelligentController> {
   const IntelligentPage({super.key});
 
@@ -23,7 +25,7 @@ class IntelligentPage extends GetView<IntelligentController> {
         appBar: AppBar(
           backgroundColor: SaienteColors.blue275CF3,
           foregroundColor: Colors.white,
-          title: const Text('肉牛养殖AI助手'),
+          title: const Text(_assistantName),
           titleTextStyle: const TextStyle(
             color: Colors.white,
             fontSize: 18,
@@ -176,7 +178,7 @@ class _WelcomeView extends StatelessWidget {
               ),
               const SizedBox(height: 20),
               Text(
-                '$greeting，我是你的AI养牛助手。',
+                '$greeting，我是你的 $_assistantName。',
                 style: TextStyle(
                   color: SaienteColors.blackE5,
                   fontSize: ScreenAdapter.fontSize(20),

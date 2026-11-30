@@ -21,8 +21,13 @@ class TencentAsrException implements Exception {
 }
 
 class TencentAsrAuthorizationException extends TencentAsrException {
-  const TencentAsrAuthorizationException()
-    : super('云端语音识别授权暂不可用');
+  const TencentAsrAuthorizationException() : super('云端语音识别授权暂不可用');
+}
+
+class TencentAsrInterruptedException extends TencentAsrException {
+  const TencentAsrInterruptedException(super.message, this.transcript);
+
+  final String transcript;
 }
 
 class TencentAsrCredentials {
@@ -173,14 +178,17 @@ class TencentAsrAuthorizationProvider {
 }
 
 class TencentAsrService {
-  TencentAsrService({TencentAsrAuthorizationProvider? authorizationProvider})
-    : _authorizationProvider =
-          authorizationProvider ?? TencentAsrAuthorizationProvider();
+  TencentAsrService({
+    TencentAsrAuthorizationProvider? authorizationProvider,
+    AudioRecorder? recorder,
+  }) : _authorizationProvider =
+           authorizationProvider ?? TencentAsrAuthorizationProvider(),
+       _recorder = recorder ?? AudioRecorder();
 
   static const int _packetBytes = 6400;
 
   final TencentAsrAuthorizationProvider _authorizationProvider;
-  final AudioRecorder _recorder = AudioRecorder();
+  final AudioRecorder _recorder;
   final StreamController<String> _transcriptController =
       StreamController<String>.broadcast();
   final Map<int, String> _sentences = {};
@@ -191,8 +199,11 @@ class TencentAsrService {
   StreamSubscription<Uint8List>? _audioSubscription;
   Completer<void>? _handshakeCompleter;
   Completer<void>? _finishedCompleter;
+  Completer<void>? _audioDone;
+  TencentAsrException? _failure;
   bool _isRunning = false;
   bool _isEnding = false;
+  bool _isStoppingAudio = false;
   bool _isDisposed = false;
 
   Stream<String> get transcripts => _transcriptController.stream;
@@ -207,7 +218,9 @@ class TencentAsrService {
 
     _sentences.clear();
     _pendingAudio.clear();
+    _failure = null;
     _isEnding = false;
+    _isStoppingAudio = false;
     _handshakeCompleter = Completer<void>();
     _finishedCompleter = Completer<void>();
     unawaited(_finishedCompleter!.future.catchError((_) {}));
@@ -220,9 +233,13 @@ class TencentAsrService {
       final socket = await connection.timeout(
         const Duration(seconds: 12),
         onTimeout: () {
-          unawaited(connection.then<void>((lateSocket) async {
-            await lateSocket.close();
-          }).catchError((_) {}));
+          unawaited(
+            connection
+                .then<void>((lateSocket) async {
+                  await lateSocket.close();
+                })
+                .catchError((_) {}),
+          );
           throw const TencentAsrException('语音识别连接超时');
         },
       );
@@ -238,8 +255,12 @@ class TencentAsrService {
         onDone: _handleSocketDone,
         cancelOnError: false,
       );
-      await _handshakeCompleter!.future.timeout(const Duration(seconds: 12));
+      await _handshakeCompleter!.future.timeout(
+        const Duration(seconds: 12),
+        onTimeout: () => throw const TencentAsrException('语音识别连接超时'),
+      );
       if (_isDisposed) throw const TencentAsrException('语音识别服务已关闭');
+      if (_failure case final failure?) throw failure;
 
       final audioStream = await _recorder.startStream(
         const RecordConfig(
@@ -249,17 +270,24 @@ class TencentAsrService {
           autoGain: true,
           echoCancel: true,
           noiseSuppress: true,
-          streamBufferSize: _packetBytes,
         ),
       );
+      _isRunning = true;
       if (_isDisposed) throw const TencentAsrException('语音识别服务已关闭');
+      if (_failure case final failure?) throw failure;
+      final audioDone = _audioDone = Completer<void>();
       _audioSubscription = audioStream.listen(
         _handleAudio,
         onError: _handleAudioError,
+        onDone: () {
+          if (!audioDone.isCompleted) audioDone.complete();
+          if (!_isStoppingAudio && !_isEnding) {
+            _fail(const TencentAsrException('录音已中断，请重试'));
+          }
+        },
       );
-      _isRunning = true;
     } catch (error) {
-      await _cleanup(closeSocket: true);
+      await cancel();
       if (error is TencentAsrException) rethrow;
       throw const TencentAsrException('语音识别连接失败，请稍后重试');
     }
@@ -268,39 +296,66 @@ class TencentAsrService {
   Future<String> stop() async {
     if (!_isRunning) return _joinedTranscript;
 
+    var audioStopped = false;
     try {
-      await _recorder.stop();
-      await _audioSubscription?.cancel();
-      _audioSubscription = null;
+      _isStoppingAudio = true;
+      final finished = _finishedCompleter!.future;
+      final audioDone = _audioDone!.future;
+      await _recorder.stop().timeout(const Duration(seconds: 4));
+      audioStopped = true;
+      await audioDone.timeout(const Duration(seconds: 2));
+      if (_failure case final failure?) throw failure;
+      if (_isEnding) throw const TencentAsrException('录音已取消');
       _flushAudio();
       _isEnding = true;
       _socket?.add(jsonEncode({'type': 'end'}));
-      await _finishedCompleter!.future.timeout(const Duration(seconds: 15));
+      await finished.timeout(const Duration(seconds: 15));
       return _joinedTranscript;
-    } on TencentAsrException {
-      rethrow;
-    } catch (_) {
-      throw const TencentAsrException('获取语音识别结果失败');
+    } catch (error) {
+      final message = switch (error) {
+        TencentAsrException(:final message) => message,
+        TimeoutException() => '获取语音识别结果超时，请重试',
+        _ => '获取语音识别结果失败，请重试',
+      };
+      final partial = _joinedTranscript;
+      if (partial.isNotEmpty) {
+        throw TencentAsrInterruptedException(message, partial);
+      }
+      throw TencentAsrException(message);
     } finally {
-      await _cleanup(closeSocket: true);
+      if (audioStopped) {
+        await _cleanup();
+      } else {
+        await cancel();
+      }
     }
   }
 
   Future<void> cancel() async {
     _isEnding = true;
-    if (!(_handshakeCompleter?.isCompleted ?? true)) {
-      _handshakeCompleter!.complete();
+    const cancelled = TencentAsrException('录音已取消');
+    final handshake = _handshakeCompleter;
+    if (handshake != null && !handshake.isCompleted && _socket != null) {
+      handshake.completeError(cancelled);
     }
+    final finished = _finishedCompleter;
+    if (finished != null && !finished.isCompleted) {
+      finished.completeError(cancelled);
+    }
+    final audioDone = _audioDone;
+    if (audioDone != null && !audioDone.isCompleted) audioDone.complete();
     try {
-      if (_isRunning) await _recorder.cancel();
+      if (_isRunning) {
+        await _recorder.cancel().timeout(const Duration(seconds: 3));
+      }
     } catch (_) {
       // Ignore platform cleanup failures while cancelling.
     }
-    await _cleanup(closeSocket: true);
+    await _cleanup();
   }
 
   void _handleAudio(Uint8List bytes) {
-    if (_isEnding || bytes.isEmpty) return;
+    if (_isEnding || _failure != null || bytes.isEmpty) return;
     _pendingAudio.addAll(bytes);
     while (_pendingAudio.length >= _packetBytes) {
       final packet = Uint8List.fromList(_pendingAudio.sublist(0, _packetBytes));
@@ -344,13 +399,19 @@ class TencentAsrService {
       if (result is Map) {
         final resultJson = result.cast<String, dynamic>();
         final index = (resultJson['index'] as num?)?.toInt() ?? 0;
-        final text = resultJson['voice_text_str']?.toString() ?? '';
-        _sentences[index] = text;
-        _transcriptController.add(_joinedTranscript);
+        final text = resultJson['voice_text_str']?.toString().trim() ?? '';
+        if (text.isNotEmpty) {
+          _sentences[index] = text;
+          _transcriptController.add(_joinedTranscript);
+        }
       }
 
       if (json['final'] == 1 && !(_finishedCompleter?.isCompleted ?? true)) {
-        _finishedCompleter!.complete();
+        if (_isEnding) {
+          _finishedCompleter!.complete();
+        } else {
+          _fail(const TencentAsrException('云端语音识别提前结束'));
+        }
       }
     } catch (_) {
       _fail(const TencentAsrException('语音识别返回数据无法解析'));
@@ -367,6 +428,8 @@ class TencentAsrService {
   }
 
   void _fail(TencentAsrException error) {
+    if (_failure != null || (_finishedCompleter?.isCompleted ?? true)) return;
+    _failure = error;
     if (!(_handshakeCompleter?.isCompleted ?? true)) {
       _handshakeCompleter!.completeError(error);
     }
@@ -374,7 +437,9 @@ class TencentAsrService {
       _finishedCompleter!.completeError(error);
     }
     if (!_transcriptController.isClosed) {
-      _transcriptController.addError(error);
+      _transcriptController.addError(
+        TencentAsrInterruptedException(error.message, _joinedTranscript),
+      );
     }
   }
 
@@ -389,20 +454,19 @@ class TencentAsrService {
         '${random.nextInt(1 << 32).toRadixString(16)}';
   }
 
-  Future<void> _cleanup({required bool closeSocket}) async {
+  Future<void> _cleanup() async {
     _isRunning = false;
     _isEnding = true;
     _pendingAudio.clear();
     await _audioSubscription?.cancel();
     _audioSubscription = null;
+    _audioDone = null;
     await _socketSubscription?.cancel();
     _socketSubscription = null;
-    if (closeSocket) {
-      try {
-        await _socket?.close();
-      } catch (_) {
-        // The server may already have closed the connection.
-      }
+    try {
+      await _socket?.close().timeout(const Duration(seconds: 2));
+    } catch (_) {
+      // The server may already have closed the connection.
     }
     _socket = null;
   }

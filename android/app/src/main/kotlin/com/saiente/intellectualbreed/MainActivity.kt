@@ -10,12 +10,16 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        val recognition = AndroidSpeechRecognition(this)
-        speechRecognition = recognition
-        speechChannel = MethodChannel(
+        val channel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "intellectual_breed/speech_recognition"
-        ).also { it.setMethodCallHandler(recognition::handleCall) }
+        )
+        val recognition = AndroidSpeechRecognition(this) { message, transcript ->
+            channel.invokeMethod("interrupted", mapOf("message" to message, "transcript" to transcript))
+        }
+        speechRecognition = recognition
+        speechChannel = channel
+        channel.setMethodCallHandler(recognition::handleCall)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {

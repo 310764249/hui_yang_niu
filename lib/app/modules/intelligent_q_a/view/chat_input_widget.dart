@@ -31,7 +31,8 @@ class _ChatInputWidgetState extends State<ChatInputWidget> {
 
   final TextEditingController _controller = TextEditingController();
   final FocusNode _textFocusNode = FocusNode();
-  final Stopwatch _recordingTime = GestureBinding.instance.samplingClock.stopwatch();
+  final Stopwatch _recordingTime =
+      GestureBinding.instance.samplingClock.stopwatch();
   late final VoiceRecognitionService _asrService =
       widget.voiceRecognitionService ?? VoiceRecognitionService();
   final OverlayPortalController _recordingOverlay = OverlayPortalController();
@@ -135,15 +136,13 @@ class _ChatInputWidgetState extends State<ChatInputWidget> {
   Future<void> _startSpeechRecognition() async {
     FocusScope.of(context).unfocus();
     setState(() => _isStarting = true);
-    _transcriptSubscription ??= _asrService.cloudTranscripts.listen(
+    _transcriptSubscription ??= _asrService.transcripts.listen(
       null,
       onError: (Object error) async {
         if (!mounted || !widget.enabled || !_isListening || _isStarting) return;
         _recordingOverlay.hide();
         _voicePointer = null;
-        _voicePressCancelled = true;
-        Toast.show(_errorMessage(error));
-        await _stopSpeechRecognition();
+        await _stopSpeechRecognition(interruption: error);
       },
     );
 
@@ -174,10 +173,11 @@ class _ChatInputWidgetState extends State<ChatInputWidget> {
     }
   }
 
-  Future<void> _stopSpeechRecognition() async {
+  Future<void> _stopSpeechRecognition({Object? interruption}) async {
     if (!_isListening || _isStarting) return;
     _recordingTime.stop();
-    if (!_voicePressCancelled &&
+    if (interruption == null &&
+        !_voicePressCancelled &&
         _recordingTime.elapsed < _minimumRecordingDuration) {
       _showShortRecordingHint();
       _voicePressCancelled = true;
@@ -188,6 +188,13 @@ class _ChatInputWidgetState extends State<ChatInputWidget> {
       if (_voicePressCancelled) {
         await _asrService.cancel();
         return;
+      }
+      if (interruption != null) {
+        try {
+          await _asrService.cancel();
+        } finally {
+          throw interruption;
+        }
       }
       final transcript = (await _asrService.stop()).trim();
       if (!mounted) return;
@@ -202,8 +209,26 @@ class _ChatInputWidgetState extends State<ChatInputWidget> {
         message = transcript;
       }
     } catch (error) {
-      if (mounted && widget.enabled && !_voicePressCancelled) {
-        Toast.show(_errorMessage(error));
+      if (mounted &&
+          widget.enabled &&
+          !_voicePressCancelled &&
+          ModalRoute.of(context)?.isCurrent != false) {
+        final partial =
+            error is TencentAsrInterruptedException
+                ? error.transcript.trim()
+                : '';
+        if (partial.isEmpty) {
+          Toast.show(_errorMessage(error));
+        } else {
+          final previous = _controller.text.trimRight();
+          final draft = previous.isEmpty ? partial : '$previous\n$partial';
+          _controller.value = TextEditingValue(
+            text: draft,
+            selection: TextSelection.collapsed(offset: draft.length),
+          );
+          _isVoiceMode = false;
+          Toast.show('语音识别中断，已保留识别文字，请核对后发送');
+        }
       }
     } finally {
       if (mounted) {

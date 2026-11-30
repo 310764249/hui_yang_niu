@@ -13,18 +13,25 @@ import android.speech.SpeechRecognizer
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
-internal class AndroidSpeechRecognition(private val context: Context) {
+internal class AndroidSpeechRecognition(
+    private val context: Context,
+    private val onInterrupted: (String, String) -> Unit,
+) {
     private val handler = Handler(Looper.getMainLooper())
     private val failOnStartTimeout = Runnable {
         failStart("start_timeout", "麦克风启动超时，请重试")
     }
-    private val finishOnTimeout = Runnable { finish() }
+    private val finishOnTimeout = Runnable {
+        errorMessage = "获取系统语音识别结果超时，请重试"
+        finish()
+    }
     private var recognizer: SpeechRecognizer? = null
     private var pendingStart: MethodChannel.Result? = null
     private var pendingStop: MethodChannel.Result? = null
     private var transcript = ""
     private var errorMessage: String? = null
     private var finished = false
+    private var endOfSpeech = false
 
     fun handleCall(call: MethodCall, reply: MethodChannel.Result) {
         when (call.method) {
@@ -58,7 +65,11 @@ internal class AndroidSpeechRecognition(private val context: Context) {
                 override fun onBeginningOfSpeech() = markReady(session)
                 override fun onRmsChanged(rmsdB: Float) = Unit
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
-                override fun onEndOfSpeech() = Unit
+                override fun onEndOfSpeech() {
+                    if (recognizer !== session || finished) return
+                    endOfSpeech = true
+                    scheduleFinishTimeout()
+                }
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
                 override fun onPartialResults(results: Bundle?) {
@@ -95,7 +106,7 @@ internal class AndroidSpeechRecognition(private val context: Context) {
                         failStart(code, message ?: "麦克风未能启动，请重试")
                         return
                     }
-                    errorMessage = message
+                    errorMessage = message ?: if (transcript.isNotEmpty()) "系统语音识别提前结束" else null
                     finish()
                 }
             })
@@ -137,7 +148,8 @@ internal class AndroidSpeechRecognition(private val context: Context) {
             return
         }
         pendingStop = reply
-        handler.postDelayed(finishOnTimeout, 3000)
+        scheduleFinishTimeout()
+        if (endOfSpeech) return
         try {
             session.stopListening()
         } catch (error: RuntimeException) {
@@ -146,16 +158,32 @@ internal class AndroidSpeechRecognition(private val context: Context) {
         }
     }
 
+    private fun scheduleFinishTimeout() {
+        handler.removeCallbacks(finishOnTimeout)
+        handler.postDelayed(finishOnTimeout, 5000)
+    }
+
     private fun finish() {
         handler.removeCallbacks(finishOnTimeout)
+        if (pendingStart != null) {
+            failStart("start_failed", errorMessage ?: "麦克风未能启动，请重试")
+            return
+        }
         finished = true
-        pendingStop?.let(::replyWithTranscript)
+        val reply = pendingStop
         pendingStop = null
+        if (reply != null) {
+            replyWithTranscript(reply)
+        } else {
+            val message = errorMessage ?: "系统语音识别提前结束"
+            errorMessage = message
+            onInterrupted(message, transcript)
+        }
     }
 
     private fun replyWithTranscript(reply: MethodChannel.Result) {
         val error = errorMessage
-        if (transcript.isEmpty() && error != null) reply.error("recognition_failed", error, null)
+        if (error != null) reply.error("recognition_failed", error, transcript)
         else reply.success(transcript)
     }
 
@@ -171,6 +199,7 @@ internal class AndroidSpeechRecognition(private val context: Context) {
         transcript = ""
         errorMessage = null
         finished = false
+        endOfSpeech = false
         session?.destroy()
     }
 }

@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intellectual_breed/app/modules/intelligent_q_a/services/tencent_asr_service.dart';
 import 'package:intellectual_breed/app/modules/intelligent_q_a/services/voice_recognition_service.dart';
 import 'package:intellectual_breed/app/modules/intelligent_q_a/view/chat_input_widget.dart';
 
@@ -11,14 +12,14 @@ class _FakeVoiceRecognition implements VoiceRecognitionService {
   var started = Completer<void>();
   Completer<void>? permissionRequest;
   var result = Completer<String>();
-  final transcripts = StreamController<String>.broadcast();
+  final transcriptEvents = StreamController<String>.broadcast();
   int permissionRequestCount = 0;
   int startCount = 0;
   int stopCount = 0;
   int cancelCount = 0;
 
   @override
-  Stream<String> get cloudTranscripts => transcripts.stream;
+  Stream<String> get transcripts => transcriptEvents.stream;
 
   @override
   Future<void> requestMicrophonePermission() async {
@@ -42,7 +43,7 @@ class _FakeVoiceRecognition implements VoiceRecognitionService {
   Future<void> cancel() async => cancelCount++;
 
   @override
-  Future<void> dispose() => transcripts.close();
+  Future<void> dispose() => transcriptEvents.close();
 }
 
 Future<void> _pumpInput(
@@ -87,8 +88,8 @@ void main() {
   testWidgets('first permission grant waits for a fresh recording gesture', (
     tester,
   ) async {
-    final recognition = _FakeVoiceRecognition()
-      ..permissionRequest = Completer<void>();
+    final recognition =
+        _FakeVoiceRecognition()..permissionRequest = Completer<void>();
     final messages = <String>[];
     await _pumpInput(tester, recognition, messages.add, voiceMode: false);
 
@@ -142,7 +143,7 @@ void main() {
       await tester.pump();
       expect(find.text('正在录音'), findsOneWidget);
       expect(find.text('松开结束'), findsOneWidget);
-      recognition.transcripts.add('查看牛只');
+      recognition.transcriptEvents.add('查看牛只');
       await tester.pump();
       expect(messages, isEmpty);
 
@@ -198,31 +199,76 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('a one-second recording with no result keeps the no-speech hint', (
-    tester,
-  ) async {
-    final recognition = _FakeVoiceRecognition();
-    final messages = <String>[];
-    await _pumpInput(tester, recognition, messages.add);
-    final press = await tester.startGesture(
-      tester.getCenter(find.text('按住说话')),
+  testWidgets(
+    'a one-second recording with no result keeps the no-speech hint',
+    (tester) async {
+      final recognition = _FakeVoiceRecognition();
+      final messages = <String>[];
+      await _pumpInput(tester, recognition, messages.add);
+      final press = await tester.startGesture(
+        tester.getCenter(find.text('按住说话')),
+      );
+      await tester.pump(kLongPressTimeout);
+      recognition.started.complete();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await press.up();
+      recognition.result.complete(' ');
+      await tester.pumpAndSettle();
+
+      expect(recognition.stopCount, 1);
+      expect(_noSpeechHint, findsOneWidget);
+      expect(_shortRecordingHint, findsNothing);
+      expect(messages, isEmpty);
+
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+    },
+  );
+
+  for (final afterRelease in [false, true]) {
+    testWidgets(
+      'long recording preserves partial text after interruption ($afterRelease)',
+      (tester) async {
+        final recognition = _FakeVoiceRecognition();
+        final messages = <String>[];
+        await _pumpInput(tester, recognition, messages.add, draft: '手动草稿');
+        final press = await tester.startGesture(
+          tester.getCenter(find.text('按住说话')),
+        );
+        await tester.pump(kLongPressTimeout);
+        recognition.started.complete();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 45));
+        const interruption = TencentAsrInterruptedException('连接已断开', '已识别片段');
+        if (afterRelease) {
+          await press.up();
+          await tester.pump();
+          recognition.result.completeError(interruption);
+        } else {
+          recognition.transcriptEvents.addError(interruption);
+          await tester.pump();
+          await press.up();
+        }
+        await tester.pumpAndSettle();
+
+        expect(
+          tester.widget<TextField>(find.byType(TextField)).controller?.text,
+          '手动草稿\n已识别片段',
+        );
+        expect(find.text('正在录音'), findsNothing);
+        expect(recognition.stopCount, afterRelease ? 1 : 0);
+        expect(recognition.cancelCount, afterRelease ? 0 : 1);
+        expect(messages, isEmpty);
+
+        await tester.tap(_inputButton('发送'));
+        await tester.pumpAndSettle();
+        expect(messages, ['手动草稿\n已识别片段']);
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pumpAndSettle();
+      },
     );
-    await tester.pump(kLongPressTimeout);
-    recognition.started.complete();
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    await press.up();
-    recognition.result.complete(' ');
-    await tester.pumpAndSettle();
-
-    expect(recognition.stopCount, 1);
-    expect(_noSpeechHint, findsOneWidget);
-    expect(_shortRecordingHint, findsNothing);
-    expect(messages, isEmpty);
-
-    await tester.pump(const Duration(seconds: 2));
-    await tester.pumpAndSettle();
-  });
+  }
 
   testWidgets('release before microphone readiness cancels and allows retry', (
     tester,

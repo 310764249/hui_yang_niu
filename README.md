@@ -2,6 +2,16 @@
 
 牛只养殖项目
 
+## Android 发布包
+
+生成用于 ARM64 手机的发布 APK：
+
+```sh
+flutter build apk --release --split-per-abi --target-platform android-arm64 -Pforce-version-code-ignoring-abi=true
+```
+
+安装包位于 `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk`。命令沿用 `pubspec.yaml` 中的版本号，便于已安装的同签名版本升级。需要向其他架构分发时，可在 `--target-platform` 中增加相应架构并分别分发对应 APK。
+
 ## Getting started
 
 To make it easy for you to get started with GitLab, here's a list of recommended next steps.
